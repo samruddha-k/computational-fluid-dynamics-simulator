@@ -314,10 +314,30 @@ class App {
     this.frameCount = 0;
     this.lastFpsTime = performance.now();
 
+    this.engineMode = "js"; // "js" or "api"
+    this.isApiPending = false;
+
     this.initLut();
     this.bindEvents();
     this.loadPreset("obstacle");
+    this.checkApiHealth();
     this.loop();
+  }
+
+  async checkApiHealth() {
+    try {
+      const res = await fetch("/api/health");
+      if (res.ok) {
+        const data = await res.json();
+        console.log("Python FastAPI engine detected:", data);
+        const statusEl = document.getElementById("statusText");
+        if (statusEl && this.engineMode === "api") {
+          statusEl.innerText = "PYTHON FASTAPI ENGINE ACTIVE";
+        }
+      }
+    } catch (err) {
+      console.log("Local browser JS engine active (API unavailable).");
+    }
   }
 
   initLut() {
@@ -373,6 +393,14 @@ class App {
 
   bindEvents() {
     // Controls Inputs
+    document.getElementById("engineModeSelect")?.addEventListener("change", (e) => {
+      this.engineMode = e.target.value;
+      const statusEl = document.getElementById("statusText");
+      if (statusEl) {
+        statusEl.innerText = this.engineMode === "api" ? "PYTHON FASTAPI ENGINE ACTIVE" : "BROWSER JS ENGINE ACTIVE";
+      }
+    });
+
     document.getElementById("btnPlayPause").addEventListener("click", () => {
       this.isPaused = !this.isPaused;
       document.getElementById("btnPlayPause").innerText = this.isPaused ? "▶ UNFREEZE" : "⏸ FREEZE";
@@ -589,6 +617,53 @@ class App {
     document.getElementById("hudMaxDiv").innerText = this.solver.divMaxAfter.toFixed(5);
   }
 
+  async stepApi() {
+    if (this.isApiPending) return;
+    this.isApiPending = true;
+
+    try {
+      const payload = {
+        nx: this.solver.nx,
+        ny: this.solver.ny,
+        viscosity: this.solver.viscosity,
+        pressure_iterations: this.solver.pressureIterations,
+        steps: 1,
+        return_fields: true
+      };
+
+      const res = await fetch("/api/simulate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        if (data.fields) {
+          // Update solver fields from Python backend output
+          for (let y = 0; y < this.solver.ny; y++) {
+            for (let x = 0; x < this.solver.nx; x++) {
+              const i = this.solver.idx(x, y);
+              this.solver.u[i] = data.fields.u[y][x];
+              this.solver.v[i] = data.fields.v[y][x];
+              this.solver.p[i] = data.fields.p[y][x];
+              this.solver.dye[i] = data.fields.dye[y][x];
+              this.solver.obstacle[i] = data.fields.obstacle[y][x] ? 1 : 0;
+            }
+          }
+        }
+        if (data.stats) {
+          this.solver.divMeanAfter = data.stats.div_mean_after;
+          this.solver.divMaxAfter = data.stats.div_max_after;
+        }
+      }
+    } catch (err) {
+      console.warn("API simulation step failed, falling back to local JS engine:", err);
+    } finally {
+      this.isApiPending = false;
+    }
+  }
+
   loop() {
     const now = performance.now();
     this.frameCount++;
@@ -600,7 +675,11 @@ class App {
     }
 
     if (!this.isPaused) {
-      this.solver.step();
+      if (this.engineMode === "api") {
+        this.stepApi();
+      } else {
+        this.solver.step();
+      }
     }
 
     this.render();

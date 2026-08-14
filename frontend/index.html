@@ -22,7 +22,7 @@
     <div class="header-status">
       <div class="status-indicator">
         <span class="status-dot"></span>
-        <span>SOLVER ACTIVE</span>
+        <span id="statusText">SOLVER ACTIVE</span>
       </div>
       <div class="header-actions">
         <button class="btn-header" id="btnPlayPause">⏸ FREEZE</button>
@@ -70,6 +70,16 @@
         <div class="card-header">
           <span>01 / Domain Setup</span>
           <span class="card-step-num">&bull; CONFIG</span>
+        </div>
+
+        <div class="control-block">
+          <div class="label-row">
+            <span>Solver Runtime Engine</span>
+          </div>
+          <select id="engineModeSelect">
+            <option value="js" selected>Browser High-FPS Engine (Local JS)</option>
+            <option value="api">Python FastAPI Engine (Serverless API)</option>
+          </select>
         </div>
 
         <div class="control-block">
